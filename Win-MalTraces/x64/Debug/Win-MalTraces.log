@@ -1,0 +1,23 @@
+﻿  Building 'Win-MalTraces' with toolset 'WindowsKernelModeDriver10.0' and the 'Universal' target platform.
+  Stamping x64\Debug\Win-MalTraces.inf
+  Stamping [Version] section with DriverVer=03/05/2024,0.16.31.220
+  Callout.cpp
+  Win-MalTraces.vcxproj -> D:\Lavoro\Cnit project\WIN-MalwareTraces-2\x64\Debug\Win-MalTraces.sys
+  Done Adding Additional Store
+  Successfully signed: D:\Lavoro\Cnit project\WIN-MalwareTraces-2\x64\Debug\Win-MalTraces.sys
+  
+  Driver is 'Universal'.
+  .........................
+  Signability test complete.
+  
+  Errors:
+  None
+  
+  Warnings:
+  None
+  
+  Catalog generation complete.
+  D:\Lavoro\Cnit project\WIN-MalwareTraces-2\x64\Debug\Win-MalTraces\win-maltraces.cat
+  Done Adding Additional Store
+  Successfully signed: D:\Lavoro\Cnit project\WIN-MalwareTraces-2\x64\Debug\Win-MalTraces\win-maltraces.cat
+  
