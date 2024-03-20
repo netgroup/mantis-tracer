@@ -1,0 +1,94 @@
+int main(int argc, const char* argv[])
+{
+	if (argc < 5) {
+		printf("Usage: Client.exe -pp <PPID> -cp <PID>\n");
+		return 1;
+	}
+
+	printf("--- Opening handle to device ---\n");
+
+	HANDLE hDriver = CreateFile(
+		L"\\\\.\\WINMALTRACE",
+		GENERIC_WRITE,
+		FILE_SHARE_WRITE,
+		nullptr,
+		OPEN_EXISTING,
+		0,
+		nullptr);
+
+	if (hDriver == INVALID_HANDLE_VALUE)
+	{
+		printf("!! Failed open Driver (%d)\n", GetLastError());
+		return 1;
+	}
+
+	else
+		printf("Get handle Driver complete [%p]\n", hDriver);
+
+
+	// command to driver
+	printf("-- Starting PROBE_START_MONITORING --\n");
+
+	if (strcmp(argv[1], "-pp") != 0 || strcmp(argv[1], "-pp") != 0)
+	{
+		printf("!! Wrong usage!!\nUsage: Client.exe - pp <PPID> -cp <PID>\n");
+	}
+
+	TargetProcess target;
+	target.PProcessId = atoi(argv[2]);
+	target.CProcessId = atoi(argv[4]);
+
+	printf("Target PProcessId:%d\nTarget ProcessId:%d\nStruct size %zu\n"
+		, target.PProcessId, target.CProcessId, sizeof(target));
+
+	BOOL success = DeviceIoControl(
+		hDriver,
+		PROBE_START_MONITORING,
+		&target,
+		sizeof(target),
+		NULL,
+		0,
+		NULL,
+		NULL);
+
+	if (success)
+	{
+		printf("success!\n");
+	}
+	else
+	{
+		printf("failed\n");
+	}
+
+	printf("Going to stop monitoring from driver, press ENTER\n");
+	getchar();
+
+	BOOL success_2 = DeviceIoControl(
+		hDriver,
+		PROBE_STOP_MONITORING,
+		NULL,
+		NULL,
+		NULL,
+		0,
+		NULL,
+		NULL);
+
+	if (success_2)
+	{
+		printf("Stop success!\n");
+	}
+	else
+	{
+		printf("Stop failed\n");
+	}
+
+
+
+	printf("Going to stop application, press ENTER\n");
+	getchar();
+
+	CloseHandle(hDriver);
+
+
+	return 0;
+}
