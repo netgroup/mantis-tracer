@@ -240,8 +240,8 @@ void mt_Callout_Classify_in_layer2(
     //v4
 
     //parsing packet
-    FWP_BYTE_ARRAY6* source_address = inFixedValues->incomingValue[FWPS_FIELD_INBOUND_MAC_FRAME_ETHERNET_MAC_LOCAL_ADDRESS].value.byteArray6;
-    FWP_BYTE_ARRAY6* dest_address = inFixedValues->incomingValue[FWPS_FIELD_INBOUND_MAC_FRAME_ETHERNET_MAC_REMOTE_ADDRESS].value.byteArray6;
+    FWP_BYTE_ARRAY6* dest_address = inFixedValues->incomingValue[FWPS_FIELD_INBOUND_MAC_FRAME_ETHERNET_MAC_LOCAL_ADDRESS].value.byteArray6;
+    FWP_BYTE_ARRAY6* source_address = inFixedValues->incomingValue[FWPS_FIELD_INBOUND_MAC_FRAME_ETHERNET_MAC_REMOTE_ADDRESS].value.byteArray6;
     UINT16 eter_type = inFixedValues->incomingValue[FWPS_FIELD_INBOUND_MAC_FRAME_ETHERNET_ETHER_TYPE].value.uint16;
 
     //retrive packet
