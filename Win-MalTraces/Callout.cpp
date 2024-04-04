@@ -239,7 +239,7 @@ void mt_Callout_Classify_in_layer2(
 
     //v4
 
-    //parsing packet
+    //parsing packet 
     FWP_BYTE_ARRAY6* dest_address = inFixedValues->incomingValue[FWPS_FIELD_INBOUND_MAC_FRAME_ETHERNET_MAC_LOCAL_ADDRESS].value.byteArray6;
     FWP_BYTE_ARRAY6* source_address = inFixedValues->incomingValue[FWPS_FIELD_INBOUND_MAC_FRAME_ETHERNET_MAC_REMOTE_ADDRESS].value.byteArray6;
     UINT16 eter_type = inFixedValues->incomingValue[FWPS_FIELD_INBOUND_MAC_FRAME_ETHERNET_ETHER_TYPE].value.uint16;
@@ -480,6 +480,50 @@ void mt_Callout_Classify_bind_layer(
     return;
 }
 
+void mt_Callout_Classify_bind_layer_v6(
+    _In_ const FWPS_INCOMING_VALUES0* inFixedValues,
+    _In_ const FWPS_INCOMING_METADATA_VALUES0* inMetaValues,
+    _Inout_opt_ void* layerData,
+    _In_opt_ const void* classifyContext,
+    _In_ const FWPS_FILTER3* filter,
+    _In_ UINT64 flowContext,
+    _Inout_ FWPS_CLASSIFY_OUT0* classifyOut
+) {
+    UNREFERENCED_PARAMETER(inMetaValues);
+    UNREFERENCED_PARAMETER(layerData);
+    UNREFERENCED_PARAMETER(classifyContext);
+    UNREFERENCED_PARAMETER(flowContext);
+    UNREFERENCED_PARAMETER(filter);
+
+    UINT8 ipProtocol = inFixedValues->incomingValue[FWPS_FIELD_ALE_RESOURCE_ASSIGNMENT_V6_IP_PROTOCOL].value.uint8;
+    UINT16 local_port = inFixedValues->incomingValue[FWPS_FIELD_ALE_RESOURCE_ASSIGNMENT_V6_IP_LOCAL_PORT].value.uint16;
+    UINT32 local_address = inFixedValues->incomingValue[FWPS_FIELD_ALE_RESOURCE_ASSIGNMENT_V6_IP_LOCAL_ADDRESS].value.uint32;
+
+    ULONG pid = PtrToUlong(PsGetCurrentProcessId());
+    ULONG tid = PtrToUlong(PsGetCurrentThreadId());
+
+
+
+    //PHT_ENTRY mon_proc = NULL;
+    //TODO add this only if mon proc (but more efficient this way??)
+    //if (network_active && Monitored_process != NULL &&
+      //  ((mon_proc = LookupAndGetInHashMap(Monitored_process, pid)) != NULL)) {
+
+
+    DbgPrint("[TESTTT BIND v6] PID,TID for process: %lu , %lu\n", pid, tid);
+
+    DbgPrint("[TESTTT BIND v6] Example Classify found a packet[%hhu]: %d.%d.%d.%d:%hu --> \n",
+        ipProtocol, FORMAT_ADDR(local_address), local_port);
+
+
+    sys_port->Monitored_port_pid[local_port] = pid;
+    sys_port->Monitored_port_tid[local_port] = tid;
+    //}
+
+    classifyOut->actionType = FWP_ACTION_PERMIT;
+    return;
+}
+
 void mt_Callout_Classify_release_layer(
     _In_ const FWPS_INCOMING_VALUES0* inFixedValues,
     _In_ const FWPS_INCOMING_METADATA_VALUES0* inMetaValues,
@@ -513,6 +557,50 @@ void mt_Callout_Classify_release_layer(
     DbgPrint("[TESTTT RELEASE] PID,TID for process: %lu , %lu\n", pid, tid);
 
     DbgPrint("[TESTTT RELEASE] Example Classify found a packet[%hhu]: %d.%d.%d.%d:%hu --> \n",
+        ipProtocol, FORMAT_ADDR(local_address), local_port);
+
+
+    sys_port->Monitored_port_pid[local_port] = 0;
+    sys_port->Monitored_port_tid[local_port] = 0;
+    //}
+
+    classifyOut->actionType = FWP_ACTION_PERMIT;
+    return;
+}
+
+void mt_Callout_Classify_release_layer_v6(
+    _In_ const FWPS_INCOMING_VALUES0* inFixedValues,
+    _In_ const FWPS_INCOMING_METADATA_VALUES0* inMetaValues,
+    _Inout_opt_ void* layerData,
+    _In_opt_ const void* classifyContext,
+    _In_ const FWPS_FILTER3* filter,
+    _In_ UINT64 flowContext,
+    _Inout_ FWPS_CLASSIFY_OUT0* classifyOut
+) {
+    UNREFERENCED_PARAMETER(inMetaValues);
+    UNREFERENCED_PARAMETER(layerData);
+    UNREFERENCED_PARAMETER(classifyContext);
+    UNREFERENCED_PARAMETER(flowContext);
+    UNREFERENCED_PARAMETER(filter);
+
+    UINT8 ipProtocol = inFixedValues->incomingValue[FWPS_FIELD_ALE_RESOURCE_RELEASE_V6_IP_PROTOCOL].value.uint8;
+    UINT16 local_port = inFixedValues->incomingValue[FWPS_FIELD_ALE_RESOURCE_RELEASE_V6_IP_LOCAL_PORT].value.uint16;
+    UINT32 local_address = inFixedValues->incomingValue[FWPS_FIELD_ALE_RESOURCE_RELEASE_V6_IP_LOCAL_ADDRESS].value.uint32;
+
+    ULONG pid = PtrToUlong(PsGetCurrentProcessId());
+    ULONG tid = PtrToUlong(PsGetCurrentThreadId());
+
+
+
+    //PHT_ENTRY mon_proc = NULL;
+    //TODO add this only if mon proc (but more efficient this way??)
+    //if (network_active && Monitored_process != NULL &&
+      //  ((mon_proc = LookupAndGetInHashMap(Monitored_process, pid)) != NULL)) {
+
+
+    DbgPrint("[TESTTT RELEASE v6] PID,TID for process: %lu , %lu\n", pid, tid);
+
+    DbgPrint("[TESTTT RELEASE v6] Example Classify found a packet[%hhu]: %d.%d.%d.%d:%hu --> \n",
         ipProtocol, FORMAT_ADDR(local_address), local_port);
 
 
