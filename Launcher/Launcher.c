@@ -267,7 +267,7 @@ int main(int argc, char* argv[])
     }
 
     printf("Thread resumed. Waiting for the process to finish...\n");
-    WaitForSingleObject(pid, INFINITE);
+    //WaitForSingleObject(pid, INFINITE);
 
     printf("WaitForSingleObject terminated.\n");
 
