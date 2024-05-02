@@ -154,8 +154,8 @@ void mt_Callout_Classify_out_layer2(
                 tcp_hdr = (PTCPHDR)temp;
 
                 RtlStringCbPrintfA(layer4str, size_4,
-                    "%hu,%hu",
-                    ntohs(tcp_hdr->source), ntohs(tcp_hdr->dest));
+                    "%hu,%hu,%u",
+                    ntohs(tcp_hdr->source), ntohs(tcp_hdr->dest), ntohl(tcp_hdr->seq));
 
             }
             else if (ip_hdr->protocol == IP_P_UDP)
@@ -200,12 +200,12 @@ void mt_Callout_Classify_out_layer2(
         //update line leght based on lasr printA
         RtlStringCchLengthA(line.line, line.Lsize, &line.Lsize);
 
-        NTSTATUS status;
-        status = StartUp_Worker(SysWorkerObject, line, WIR_SaveFile);
-        if (!NT_SUCCESS(status))
-        {
-            DbgPrint("[CALLOUT]: Writing file error\n");
-        }
+        //NTSTATUS status;
+        //status = StartUp_Worker(SysWorkerObject, line, WIR_SaveFile);
+        //if (!NT_SUCCESS(status))
+        //{
+          //  DbgPrint("[CALLOUT]: Writing file error\n");
+        //}
 
         ExFreePoolWithTag(packet, TAG);
 
@@ -326,11 +326,11 @@ void mt_Callout_Classify_in_layer2(
                     "%d.%d.%d.%d,%d.%d.%d.%d,%hhu",
                     FORMAT_ADDR(ntohl(ip_hdr->saddr)), FORMAT_ADDR(ntohl(ip_hdr->daddr)), ip_hdr->protocol);
                 RtlStringCbPrintfA(layer4str, size_4,
-                    "%hu,%hu",
-                    ntohs(tcp_hdr->source), ntohs(tcp_hdr->dest));
+                    "%hu,%hu,%u",
+                    ntohs(tcp_hdr->source), ntohs(tcp_hdr->dest), ntohl(tcp_hdr->seq));
 
                 SaveLine line;
-                NTSTATUS status;
+                //NTSTATUS status;
 
                 //retrive system info
                 LARGE_INTEGER CurrentTime;
@@ -343,11 +343,11 @@ void mt_Callout_Classify_in_layer2(
                     CurrentTime.QuadPart, pid, tid, layer2str, layer3str, layer4str);
                 //update line leght based on lasr printA
                 RtlStringCchLengthA(line.line, line.Lsize, &line.Lsize);
-                status = StartUp_Worker(SysWorkerObject, line, WIR_SaveFile);
-                if (!NT_SUCCESS(status))
-                {
-                    DbgPrint("[CALLOUT]: Writing file error\n");
-                }
+                //status = StartUp_Worker(SysWorkerObject, line, WIR_SaveFile);
+                //if (!NT_SUCCESS(status))
+                //{
+                  //  DbgPrint("[CALLOUT]: Writing file error\n");
+                //}
 
 
             }
@@ -387,7 +387,7 @@ void mt_Callout_Classify_in_layer2(
                     ntohs(udp_hdr->source), ntohs(udp_hdr->dest));
 
                 SaveLine line;
-                NTSTATUS status;
+                //NTSTATUS status;
 
                 //retrive system info
                 LARGE_INTEGER CurrentTime;
@@ -401,11 +401,11 @@ void mt_Callout_Classify_in_layer2(
 
                 //update line leght based on lasr printA
                 RtlStringCchLengthA(line.line, line.Lsize, &line.Lsize);
-                status = StartUp_Worker(SysWorkerObject, line, WIR_SaveFile);
-                if (!NT_SUCCESS(status))
-                {
-                    DbgPrint("[CALLOUT]: Writing file error\n");
-                }
+                //status = StartUp_Worker(SysWorkerObject, line, WIR_SaveFile);
+                //if (!NT_SUCCESS(status))
+                //{
+                  //  DbgPrint("[CALLOUT]: Writing file error\n");
+                //}
 
             }
         }
@@ -458,12 +458,14 @@ void mt_Callout_Classify_bind_layer(
     ULONG pid = PtrToUlong(PsGetCurrentProcessId());
     ULONG tid = PtrToUlong(PsGetCurrentThreadId());
 
-    
+    sys_port->Monitored_port_pid[local_port] = pid;
+    sys_port->Monitored_port_tid[local_port] = tid;
 
-    //PHT_ENTRY mon_proc = NULL;
+
+    PHT_ENTRY mon_proc = NULL;
     //TODO add this only if mon proc (but more efficient this way??)
-    //if (network_active && Monitored_process != NULL &&
-      //  ((mon_proc = LookupAndGetInHashMap(Monitored_process, pid)) != NULL)) {
+    if (network_active && Monitored_process != NULL &&
+        ((mon_proc = LookupAndGetInHashMap(Monitored_process, pid)) != NULL)) {
 
 
         DbgPrint("[TESTTT BIND] PID,TID for process: %lu , %lu\n", pid, tid);
@@ -471,54 +473,30 @@ void mt_Callout_Classify_bind_layer(
         DbgPrint("[TESTTT BIND] Example Classify found a packet[%hhu]: %d.%d.%d.%d:%hu --> \n",
             ipProtocol, FORMAT_ADDR(local_address), local_port);
 
+        //register in log 
 
-        sys_port->Monitored_port_pid[local_port] = pid;
-        sys_port->Monitored_port_tid[local_port] = tid;
-    //}
+        SaveLine line;
 
-    classifyOut->actionType = FWP_ACTION_PERMIT;
-    return;
-}
+        //retrive system info
+        LARGE_INTEGER CurrentTime;
+        KeQuerySystemTimePrecise(&CurrentTime);
 
-void mt_Callout_Classify_bind_layer_v6(
-    _In_ const FWPS_INCOMING_VALUES0* inFixedValues,
-    _In_ const FWPS_INCOMING_METADATA_VALUES0* inMetaValues,
-    _Inout_opt_ void* layerData,
-    _In_opt_ const void* classifyContext,
-    _In_ const FWPS_FILTER3* filter,
-    _In_ UINT64 flowContext,
-    _Inout_ FWPS_CLASSIFY_OUT0* classifyOut
-) {
-    UNREFERENCED_PARAMETER(inMetaValues);
-    UNREFERENCED_PARAMETER(layerData);
-    UNREFERENCED_PARAMETER(classifyContext);
-    UNREFERENCED_PARAMETER(flowContext);
-    UNREFERENCED_PARAMETER(filter);
+        //save line
+        RtlStringCbPrintfA(line.line, line.Lsize,
+            "%lld,OPEN,%lu,%lu,%hhu,%hu\n",
+            CurrentTime.QuadPart, pid, tid, ipProtocol, local_port);
+        //update line leght based on lasr printA
+        RtlStringCchLengthA(line.line, line.Lsize, &line.Lsize);
 
-    UINT8 ipProtocol = inFixedValues->incomingValue[FWPS_FIELD_ALE_RESOURCE_ASSIGNMENT_V6_IP_PROTOCOL].value.uint8;
-    UINT16 local_port = inFixedValues->incomingValue[FWPS_FIELD_ALE_RESOURCE_ASSIGNMENT_V6_IP_LOCAL_PORT].value.uint16;
-    UINT32 local_address = inFixedValues->incomingValue[FWPS_FIELD_ALE_RESOURCE_ASSIGNMENT_V6_IP_LOCAL_ADDRESS].value.uint32;
-
-    ULONG pid = PtrToUlong(PsGetCurrentProcessId());
-    ULONG tid = PtrToUlong(PsGetCurrentThreadId());
+        NTSTATUS status;
+        status = StartUp_Worker(SysWorkerObject, line, WIR_SaveFile);
+        if (!NT_SUCCESS(status))
+        {
+            DbgPrint("[CALLOUT]: Writing file error in bind\n");
+        }
 
 
-
-    //PHT_ENTRY mon_proc = NULL;
-    //TODO add this only if mon proc (but more efficient this way??)
-    //if (network_active && Monitored_process != NULL &&
-      //  ((mon_proc = LookupAndGetInHashMap(Monitored_process, pid)) != NULL)) {
-
-
-    DbgPrint("[TESTTT BIND v6] PID,TID for process: %lu , %lu\n", pid, tid);
-
-    DbgPrint("[TESTTT BIND v6] Example Classify found a packet[%hhu]: %d.%d.%d.%d:%hu --> \n",
-        ipProtocol, FORMAT_ADDR(local_address), local_port);
-
-
-    sys_port->Monitored_port_pid[local_port] = pid;
-    sys_port->Monitored_port_tid[local_port] = tid;
-    //}
+    }
 
     classifyOut->actionType = FWP_ACTION_PERMIT;
     return;
@@ -546,67 +524,44 @@ void mt_Callout_Classify_release_layer(
     ULONG pid = PtrToUlong(PsGetCurrentProcessId());
     ULONG tid = PtrToUlong(PsGetCurrentThreadId());
 
-
-
-    //PHT_ENTRY mon_proc = NULL;
-    //TODO add this only if mon proc (but more efficient this way??)
-    //if (network_active && Monitored_process != NULL &&
-      //  ((mon_proc = LookupAndGetInHashMap(Monitored_process, pid)) != NULL)) {
-
-
-    DbgPrint("[TESTTT RELEASE] PID,TID for process: %lu , %lu\n", pid, tid);
-
-    DbgPrint("[TESTTT RELEASE] Example Classify found a packet[%hhu]: %d.%d.%d.%d:%hu --> \n",
-        ipProtocol, FORMAT_ADDR(local_address), local_port);
-
-
     sys_port->Monitored_port_pid[local_port] = 0;
     sys_port->Monitored_port_tid[local_port] = 0;
-    //}
-
-    classifyOut->actionType = FWP_ACTION_PERMIT;
-    return;
-}
-
-void mt_Callout_Classify_release_layer_v6(
-    _In_ const FWPS_INCOMING_VALUES0* inFixedValues,
-    _In_ const FWPS_INCOMING_METADATA_VALUES0* inMetaValues,
-    _Inout_opt_ void* layerData,
-    _In_opt_ const void* classifyContext,
-    _In_ const FWPS_FILTER3* filter,
-    _In_ UINT64 flowContext,
-    _Inout_ FWPS_CLASSIFY_OUT0* classifyOut
-) {
-    UNREFERENCED_PARAMETER(inMetaValues);
-    UNREFERENCED_PARAMETER(layerData);
-    UNREFERENCED_PARAMETER(classifyContext);
-    UNREFERENCED_PARAMETER(flowContext);
-    UNREFERENCED_PARAMETER(filter);
-
-    UINT8 ipProtocol = inFixedValues->incomingValue[FWPS_FIELD_ALE_RESOURCE_RELEASE_V6_IP_PROTOCOL].value.uint8;
-    UINT16 local_port = inFixedValues->incomingValue[FWPS_FIELD_ALE_RESOURCE_RELEASE_V6_IP_LOCAL_PORT].value.uint16;
-    UINT32 local_address = inFixedValues->incomingValue[FWPS_FIELD_ALE_RESOURCE_RELEASE_V6_IP_LOCAL_ADDRESS].value.uint32;
-
-    ULONG pid = PtrToUlong(PsGetCurrentProcessId());
-    ULONG tid = PtrToUlong(PsGetCurrentThreadId());
 
 
-
-    //PHT_ENTRY mon_proc = NULL;
+    PHT_ENTRY mon_proc = NULL;
     //TODO add this only if mon proc (but more efficient this way??)
-    //if (network_active && Monitored_process != NULL &&
-      //  ((mon_proc = LookupAndGetInHashMap(Monitored_process, pid)) != NULL)) {
+    if (network_active && Monitored_process != NULL &&
+        ((mon_proc = LookupAndGetInHashMap(Monitored_process, pid)) != NULL)) {
 
 
-    DbgPrint("[TESTTT RELEASE v6] PID,TID for process: %lu , %lu\n", pid, tid);
+        DbgPrint("[TESTTT RELEASE] PID,TID for process: %lu , %lu\n", pid, tid);
 
-    DbgPrint("[TESTTT RELEASE v6] Example Classify found a packet[%hhu]: %d.%d.%d.%d:%hu --> \n",
-        ipProtocol, FORMAT_ADDR(local_address), local_port);
+        DbgPrint("[TESTTT RELEASE] Example Classify found a packet[%hhu]: %d.%d.%d.%d:%hu --> \n",
+            ipProtocol, FORMAT_ADDR(local_address), local_port);
+
+        //register in log
+        SaveLine line;
+
+        //retrive system info
+        LARGE_INTEGER CurrentTime;
+        KeQuerySystemTimePrecise(&CurrentTime);
+
+        //save line
+        RtlStringCbPrintfA(line.line, line.Lsize,
+            "%lld,CLOSE,%lu,%lu,%hhu,%hu\n",
+            CurrentTime.QuadPart, pid, tid, ipProtocol, local_port);
+        //update line leght based on lasr printA
+        RtlStringCchLengthA(line.line, line.Lsize, &line.Lsize);
+
+        NTSTATUS status;
+        status = StartUp_Worker(SysWorkerObject, line, WIR_SaveFile);
+        if (!NT_SUCCESS(status))
+        {
+            DbgPrint("[CALLOUT]: Writing file error in release\n");
+        }
 
 
-    sys_port->Monitored_port_pid[local_port] = 0;
-    sys_port->Monitored_port_tid[local_port] = 0;
-    //}
+    }
 
     classifyOut->actionType = FWP_ACTION_PERMIT;
     return;
@@ -643,3 +598,4 @@ void mt_Callout_flowDelete(
     UNREFERENCED_PARAMETER(calloutId);
     UNREFERENCED_PARAMETER(flowContext);
 }
+
