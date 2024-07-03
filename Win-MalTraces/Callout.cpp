@@ -521,8 +521,8 @@ void mt_Callout_Classify_release_layer(
     UINT16 local_port = inFixedValues->incomingValue[FWPS_FIELD_ALE_RESOURCE_RELEASE_V4_IP_LOCAL_PORT].value.uint16;
     UINT32 local_address = inFixedValues->incomingValue[FWPS_FIELD_ALE_RESOURCE_RELEASE_V4_IP_LOCAL_ADDRESS].value.uint32;
 
-    ULONG pid = PtrToUlong(PsGetCurrentProcessId());
-    ULONG tid = PtrToUlong(PsGetCurrentThreadId());
+    ULONG pid = sys_port->Monitored_port_pid[local_port];
+    ULONG tid = sys_port->Monitored_port_tid[local_port];
 
     sys_port->Monitored_port_pid[local_port] = 0;
     sys_port->Monitored_port_tid[local_port] = 0;
