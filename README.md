@@ -15,7 +15,7 @@ In order to build the Kernel Driver, Visual Studio must be properly configured i
 
 Manually:
 
-<sup><sub>The driver is not signed, the testing machine need to be set in test mode following [Link](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/installing-an-unsigned-driver-during-development-and-test).</sub></sup>
+The driver is not signed, the testing machine need to be set in test mode following [Link](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/installing-an-unsigned-driver-during-development-and-test).
 
 Run as Administartor a shell in the directory with the driver `.sys` file and run:
 - For install
