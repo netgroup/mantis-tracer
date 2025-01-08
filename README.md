@@ -10,7 +10,7 @@ Repository for Windows Kernel driver of Mantis Framework and tools to iteract wi
 In order to build the Kernel Driver, Visual Studio must be properly configured in accordance with the instructions provided in the following [Link](https://learn.microsoft.com/en-us/windows-hardware/drivers/develop/building-a-windows-driver).
 
 ## How to install and execute driver
-(Automatically done via )
+(Automatically done via malware-tracer-agent)
 
 Manually:
 <small>The driver is not signed, the testing machine need to be set in test mode following [Link](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/installing-an-unsigned-driver-during-development-and-test).</small>
