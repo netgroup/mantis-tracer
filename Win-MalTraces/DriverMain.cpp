@@ -19,6 +19,7 @@ DriverEntry(
 	KdPrint(("[+MALTRACE+] RegistryPath at (%S)\n", RegistryPath->Buffer));
 
 	NTSTATUS status = STATUS_SUCCESS;
+	PROBE_Initialize();
 	//NETWORK START
 
 	
@@ -97,6 +98,8 @@ DriverClose(
 {
 	UNREFERENCED_PARAMETER(DriverObject);
 	KdPrint(("[+MALTRACE+] DriverClose\n"));
+	PROBE_Shutdown();
 	Network_driver_unload();
+	PROBE_FreeMap();
 	
 }

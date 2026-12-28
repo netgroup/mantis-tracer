@@ -1,9 +1,13 @@
 #include "Global.h"
 #include "Callback.h"
+#include "HandleMonitor.h"
 
 NTSTATUS StopProcessMonitor() {
 	
 	NTSTATUS status = STATUS_SUCCESS;
+
+	/*Handle callbacks deletion*/
+	StopHandleMonitor();
 
 	/*Process notify deletion*/
 	status = PsSetCreateProcessNotifyRoutineEx(OnProcessNotify, TRUE);
@@ -41,6 +45,15 @@ NTSTATUS StartProcessMonitor() {
 	if (!NT_SUCCESS(status))
 	{
 		DbgPrint("[!PROBE!] PsSetCreateThreadNotifyRoutine failed (0x%08X)\n", status);
+		StopProcessMonitor();
+		return status;
+	}
+
+	/*Handle callbacks creation*/
+	status = StartHandleMonitor();
+	if (!NT_SUCCESS(status))
+	{
+		DbgPrint("[!PROBE!] StartHandleMonitor failed (0x%08X)\n", status);
 		StopProcessMonitor();
 		return status;
 	}
@@ -108,30 +121,24 @@ void OnCreateThreadNotify(
 	_In_ BOOLEAN	Create
 )
 {
-
-	UNREFERENCED_PARAMETER(ThreadId);
 	ULONG pid = PtrToUlong(ProcessId);
-	if (NT_SUCCESS(LookupInHashMap(Monitored_process, pid))) {
-		//ULONG tid = PtrToUlong(ThreadId);
-		
-		if (Create == TRUE)
+	ULONG tid = PtrToUlong(ThreadId);
+
+	if (Create)
+	{
+		//on creation this callback runs in the context of the creator thread
+		ULONG creatorPid = PtrToUlong(PsGetCurrentProcessId());
+		ULONG creatorTid = PtrToUlong(PsGetCurrentThreadId());
+
+		NTSTATUS status = AddChildThread(Monitored_process, pid, tid, creatorPid, creatorTid);
+		if (!NT_SUCCESS(status))
 		{
-			//TODO not need to monitor this thread
-			
-			
-
-
+			KdPrint(("[!] Error in AddChildThread process %lu thread %lu (0x%08X)\n", pid, tid, status));
 		}
-		else
-		{
-			//TODO not need to monitor this thread
-
-
-		}
-
 	}
-
-
+	else
+	{
+		//the tid can be reused by the system, don't leave it in the list
+		RemoveThread(Monitored_process, pid, tid);
+	}
 }
-
-

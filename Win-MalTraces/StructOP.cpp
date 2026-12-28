@@ -1,6 +1,9 @@
 #include "Global.h"
 
-//TODO concurrency
+//Protects buckets and entries of the hash map.
+//Taken at IRQL <= DISPATCH_LEVEL by the notify routines, the ioctl and the network callouts.
+//Functions with the Locked suffix need the lock already held by the caller.
+static KSPIN_LOCK HashMapLock; //zero is the initialized state
 
 LONG Hash6432shift(LONGLONG key) {
     key = (key << 18) - key - 1;//key = (~key) + (key << 18); // key = (key << 18) - key - 1;
@@ -48,139 +51,262 @@ PHT ht_create(void) {
     return table;
 }
 
-void ht_destroy(PHT map) {
+//Remove all the entries, the table stays valid and can be used again
+void ht_clear(PHT map) {
+    KIRQL oldIrql;
+
+    KeAcquireSpinLock(&HashMapLock, &oldIrql);
     for (int i = 0; i < HASH_MAP_SIZE; i++) {
         PHT_ENTRY entry = map->Buckets[i];
+        map->Buckets[i] = NULL;
         while (entry) {
             PHT_ENTRY temp = entry;
             entry = entry->Next;
             ExFreePoolWithTag(temp, HTE_TAG);
         }
     }
+    KeReleaseSpinLock(&HashMapLock, oldIrql);
+}
 
-    // Then free entries array and table itself.
+//Only when nobody can use the table anymore (callbacks and callouts unregistered)
+void ht_destroy(PHT map) {
+    ht_clear(map);
     ExFreePoolWithTag(map, HT_TAG);
 }
 
-NTSTATUS LookupInHashMap(PHT map, ULONG key) {
-    ULONG hash = Hash32ShiftMult(key);
-    size_t index = hash % HASH_MAP_SIZE;
+static PHT_ENTRY FindEntryLocked(PHT map, ULONG key) {
+    PHT_ENTRY entry = map->Buckets[Hash32ShiftMult(key) % HASH_MAP_SIZE];
 
-    PHT_ENTRY entry = map->Buckets[index];
+    while (entry && entry->key != key) {
+        entry = entry->Next;
+    }
 
-    while (entry)
-    {
-        if (entry->key == key) {
+    return entry;
+}
+
+static VOID LinkEntryLocked(PHT map, PHT_ENTRY entry) {
+    size_t index = Hash32ShiftMult(entry->key) % HASH_MAP_SIZE;
+
+    entry->Next = map->Buckets[index];
+    map->Buckets[index] = entry;
+}
+
+static BOOLEAN ContainsThreadLocked(PHT_ENTRY entry, ULONG tid) {
+    for (int i = 0; i < VALUE_MAP_SIZE && entry->value[i] != VALUE_MAP_ZERO; i++) {
+        if (entry->value[i] == tid) {
+            return TRUE;
+        }
+    }
+
+    return FALSE;
+}
+
+static NTSTATUS AddThreadLocked(PHT_ENTRY entry, ULONG tid) {
+    for (int i = 0; i < VALUE_MAP_SIZE; i++) {
+        if (entry->value[i] == tid) {
+            return STATUS_SUCCESS; //already present
+        }
+        if (entry->value[i] == VALUE_MAP_ZERO) {
+            entry->value[i] = tid;
             return STATUS_SUCCESS;
         }
-        entry = entry->Next;
     }
 
-    return STATUS_NOT_FOUND;
+    return STATUS_BUFFER_TOO_SMALL;
 }
 
+static BOOLEAN IsThreadMonitoredLocked(PHT map, ULONG pid, ULONG tid) {
+    PHT_ENTRY entry = FindEntryLocked(map, pid);
+
+    return entry != NULL && (!entry->threadFilter || ContainsThreadLocked(entry, tid));
+}
+
+NTSTATUS LookupInHashMap(PHT map, ULONG key) {
+    return LookupAndGetInHashMap(map, key) != NULL ? STATUS_SUCCESS : STATUS_NOT_FOUND;
+}
+
+//The entry can be freed as soon as the lock is released: use the result only for the NULL check
 PHT_ENTRY LookupAndGetInHashMap(PHT map, ULONG key) {
-    ULONG hash = Hash32ShiftMult(key);
-    size_t index = hash % HASH_MAP_SIZE;
+    KIRQL oldIrql;
 
-    PHT_ENTRY entry = map->Buckets[index];
+    KeAcquireSpinLock(&HashMapLock, &oldIrql);
+    PHT_ENTRY entry = FindEntryLocked(map, key);
+    KeReleaseSpinLock(&HashMapLock, oldIrql);
 
-    while (entry)
-    {
-        if (entry->key == key) {
-            return entry;
-        }
-        entry = entry->Next;
-    }
-
-    return NULL;
+    return entry;
 }
 
+//Get the entry of the process, if missing create it without tids and without thread filter
+static PHT_ENTRY GetOrCreateEntryLocked(PHT map, ULONG key, PBOOLEAN created) {
+    PHT_ENTRY entry = FindEntryLocked(map, key);
 
+    *created = FALSE;
+    if (entry == NULL) {
+        //ExAllocatePool2 returns zeroed memory
+        entry = (PHT_ENTRY)ExAllocatePool2(POOL_FLAG_NON_PAGED, sizeof(HT_ENTRY), HTE_TAG);
+        if (entry != NULL) {
+            entry->key = key;
+            LinkEntryLocked(map, entry);
+            *created = TRUE;
+        }
+    }
+
+    return entry;
+}
+
+//Monitor all the threads of the process (key), an existing thread filter is removed.
+//Returns STATUS_OBJECT_NAME_EXISTS (a success code) if it was already fully monitored.
 NTSTATUS InsertIntoHashMap(PHT map, ULONG key, void* value) {
-    ULONG hash = Hash32ShiftMult(key);
-    size_t index = hash % HASH_MAP_SIZE;
+    NTSTATUS status = STATUS_SUCCESS;
+    BOOLEAN created;
+    KIRQL oldIrql;
 
     UNREFERENCED_PARAMETER(value);
 
-    PHT_ENTRY newEntry = (PHT_ENTRY)ExAllocatePool2(POOL_FLAG_NON_PAGED, sizeof(HT_ENTRY), HTE_TAG);
-    if (!newEntry) {
-        return STATUS_INSUFFICIENT_RESOURCES;
+    KeAcquireSpinLock(&HashMapLock, &oldIrql);
+    PHT_ENTRY entry = GetOrCreateEntryLocked(map, key, &created);
+    if (entry == NULL) {
+        status = STATUS_INSUFFICIENT_RESOURCES;
     }
+    else if (entry->threadFilter) {
+        entry->threadFilter = FALSE;
+        RtlZeroMemory(entry->value, sizeof(entry->value));
+    }
+    else if (!created) {
+        status = STATUS_OBJECT_NAME_EXISTS;
+    }
+    KeReleaseSpinLock(&HashMapLock, oldIrql);
 
-    newEntry->key = key;
-
-    //newEntry->value = value;
-    
-    newEntry->Next = map->Buckets[index];
-    map->Buckets[index] = newEntry;
-
-    return STATUS_SUCCESS;
+    return status;
 }
 
+//Add a tid (value) to the process (key) and restrict the monitoring to the listed threads
 NTSTATUS UpdateOrInsertIntoHashMapWithValue(PHT map, ULONG key, ULONG value) {
-    ULONG hash = Hash32ShiftMult(key);
-    size_t index = hash % HASH_MAP_SIZE;
-    PHT_ENTRY Entry = LookupAndGetInHashMap(map,key);
+    NTSTATUS status = STATUS_SUCCESS;
+    BOOLEAN created;
+    KIRQL oldIrql;
 
-    if (Entry == NULL) {
-        Entry = (PHT_ENTRY)ExAllocatePool2(POOL_FLAG_NON_PAGED, sizeof(HT_ENTRY), HTE_TAG);
-        if (!Entry) {
-            return STATUS_INSUFFICIENT_RESOURCES;
+    KeAcquireSpinLock(&HashMapLock, &oldIrql);
+    PHT_ENTRY entry = GetOrCreateEntryLocked(map, key, &created);
+    if (entry == NULL) {
+        status = STATUS_INSUFFICIENT_RESOURCES;
+    }
+    else if (value != VALUE_MAP_ZERO) {
+        //zero is not a tid: the process is monitored without thread filter
+        status = AddThreadLocked(entry, value);
+        if (NT_SUCCESS(status)) {
+            entry->threadFilter = TRUE;
         }
-
-        Entry->key = key;
-        Entry->Next = map->Buckets[index];
-        map->Buckets[index] = Entry;
     }
+    KeReleaseSpinLock(&HashMapLock, oldIrql);
 
+    return status;
+}
 
-    int i = 0;
-    while (i < VALUE_MAP_SIZE) {
-        if (Entry->value[i] == VALUE_MAP_ZERO) {
-            Entry->value[i] = value;
-            break;
+//Monitor a single thread without narrowing a process already fully monitored.
+//Returns STATUS_OBJECT_NAME_EXISTS (a success code) if the thread was already monitored.
+NTSTATUS AddTargetThread(PHT map, ULONG pid, ULONG tid) {
+    NTSTATUS status = STATUS_SUCCESS;
+    BOOLEAN created;
+    KIRQL oldIrql;
+
+    KeAcquireSpinLock(&HashMapLock, &oldIrql);
+    if (IsThreadMonitoredLocked(map, pid, tid)) {
+        status = STATUS_OBJECT_NAME_EXISTS;
+    }
+    else {
+        PHT_ENTRY entry = GetOrCreateEntryLocked(map, pid, &created);
+        if (entry == NULL) {
+            status = STATUS_INSUFFICIENT_RESOURCES;
         }
-        i++;
+        else {
+            //new entry, or entry that already has the filter
+            entry->threadFilter = TRUE;
+            status = AddThreadLocked(entry, tid);
+        }
     }
-    if (i >= VALUE_MAP_SIZE) {
-        //TODO
-        KdPrint(("[!PROBE_GetHeadEvent] STATUS_BUFFER_TOO_SMALL\n"));
-    }
+    KeReleaseSpinLock(&HashMapLock, oldIrql);
 
-    return STATUS_SUCCESS;
+    return status;
 }
 
 NTSTATUS RemoveFromHashMap(PHT map, ULONG key) {
-    ULONG hash = Hash32ShiftMult(key);
-    size_t index = hash % HASH_MAP_SIZE;
+    KIRQL oldIrql;
+    PHT_ENTRY removed = NULL;
 
-    PHT_ENTRY current = map->Buckets[index];
-    PHT_ENTRY prev = NULL;
-
-    while (current) {
-        if (current->key == key) {
-            if (prev) {
-                prev->Next = current->Next;
-            }
-            else {
-                map->Buckets[index] = current->Next;
-            }
-
-            ExFreePool(current);
-            return STATUS_SUCCESS;
+    KeAcquireSpinLock(&HashMapLock, &oldIrql);
+    PHT_ENTRY* link = &map->Buckets[Hash32ShiftMult(key) % HASH_MAP_SIZE];
+    while (*link) {
+        if ((*link)->key == key) {
+            removed = *link;
+            *link = removed->Next;
+            break;
         }
+        link = &(*link)->Next;
+    }
+    KeReleaseSpinLock(&HashMapLock, oldIrql);
 
-        prev = current;
-        current = current->Next;
+    if (removed == NULL) {
+        return STATUS_NOT_FOUND;
     }
 
-    return STATUS_NOT_FOUND;
+    ExFreePoolWithTag(removed, HTE_TAG);
+    return STATUS_SUCCESS;
 }
 
+//TRUE if the process is monitored and the thread is not excluded by its thread filter
+BOOLEAN IsThreadMonitored(PHT map, ULONG pid, ULONG tid) {
+    KIRQL oldIrql;
 
+    KeAcquireSpinLock(&HashMapLock, &oldIrql);
+    BOOLEAN monitored = IsThreadMonitoredLocked(map, pid, tid);
+    KeReleaseSpinLock(&HashMapLock, oldIrql);
 
+    return monitored;
+}
 
+//A new thread inherits the monitoring from its creator.
+//Without thread filter there is nothing to do, all the threads are already monitored.
+NTSTATUS AddChildThread(PHT map, ULONG pid, ULONG tid, ULONG creatorPid, ULONG creatorTid) {
+    NTSTATUS status = STATUS_SUCCESS;
+    KIRQL oldIrql;
+
+    KeAcquireSpinLock(&HashMapLock, &oldIrql);
+    PHT_ENTRY entry = FindEntryLocked(map, pid);
+    if (entry != NULL && entry->threadFilter &&
+        IsThreadMonitoredLocked(map, creatorPid, creatorTid)) {
+        status = AddThreadLocked(entry, tid);
+    }
+    KeReleaseSpinLock(&HashMapLock, oldIrql);
+
+    return status;
+}
+
+//threadFilter is not reset: an empty list must not turn into "all threads monitored"
+VOID RemoveThread(PHT map, ULONG pid, ULONG tid) {
+    KIRQL oldIrql;
+
+    KeAcquireSpinLock(&HashMapLock, &oldIrql);
+    PHT_ENTRY entry = FindEntryLocked(map, pid);
+    if (entry != NULL) {
+        int found = -1;
+        int count = 0;
+
+        while (count < VALUE_MAP_SIZE && entry->value[count] != VALUE_MAP_ZERO) {
+            if (entry->value[count] == tid) {
+                found = count;
+            }
+            count++;
+        }
+
+        if (found >= 0) {
+            //move the last tid in the free slot to avoid holes
+            entry->value[found] = entry->value[count - 1];
+            entry->value[count - 1] = VALUE_MAP_ZERO;
+        }
+    }
+    KeReleaseSpinLock(&HashMapLock, oldIrql);
+}
 
 
 VOID InsertEventEntryHead(PLIST_ENTRY  ListHead, PVOID Entry, PKSPIN_LOCK Lock) {

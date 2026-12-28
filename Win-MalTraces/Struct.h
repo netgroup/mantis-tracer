@@ -2,7 +2,7 @@
 
 //define
 #define HASH_MAP_SIZE 100  // must not be zero
-#define VALUE_MAP_SIZE 20
+#define VALUE_MAP_SIZE 128 // max monitored threads for each process
 #define VALUE_MAP_ZERO  0
 #define	HT_TAG		'HTtg'
 #define	HTE_TAG		'Hetg'
@@ -10,7 +10,8 @@
 //struct
 typedef struct node {
     ULONG key;  // key is NULL if this slot is empty
-    ULONG value[VALUE_MAP_SIZE] = { (ULONG)VALUE_MAP_ZERO };
+    ULONG value[VALUE_MAP_SIZE] = { (ULONG)VALUE_MAP_ZERO };  // monitored tids, no holes, zero terminated if not full
+    BOOLEAN threadFilter;  // FALSE == all threads monitored, TRUE == only the tids in value (even if empty)
     node* Next;
 } HT_ENTRY, * PHT_ENTRY;
 
@@ -117,9 +118,16 @@ extern PEVENT_ENTRY RemoveEventEntryHead(PLIST_ENTRY ListHead, PKSPIN_LOCK Lock)
 //function
 
 extern PHT ht_create(void);
+extern void ht_clear(PHT table);
 extern void ht_destroy(PHT table);
 extern NTSTATUS LookupInHashMap(PHT map, ULONG key);
 extern PHT_ENTRY LookupAndGetInHashMap(PHT map, ULONG key);
 extern NTSTATUS InsertIntoHashMap(PHT map, ULONG key, void* value);
 extern NTSTATUS UpdateOrInsertIntoHashMapWithValue(PHT map, ULONG key, ULONG value);
 extern NTSTATUS RemoveFromHashMap(PHT map, ULONG key);
+
+//thread monitoring
+extern BOOLEAN IsThreadMonitored(PHT map, ULONG pid, ULONG tid);
+extern NTSTATUS AddChildThread(PHT map, ULONG pid, ULONG tid, ULONG creatorPid, ULONG creatorTid);
+extern NTSTATUS AddTargetThread(PHT map, ULONG pid, ULONG tid);
+extern VOID RemoveThread(PHT map, ULONG pid, ULONG tid);

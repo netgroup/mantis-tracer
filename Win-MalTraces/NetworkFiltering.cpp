@@ -358,10 +358,6 @@ VOID Network_driver_unload() {
 	NTSTATUS status = STATUS_SUCCESS;
 	UNICODE_STRING symlink2 = { 0 };
 
-	ExFreePoolWithTag(sys_port, TAG);
-	ZwClose(logFile);
-	RtlFreeUnicodeString(&filePath);
-
 	status = unregister_out_filter();
 	if (!NT_SUCCESS(status)) KdPrint(("[WFP] Failed to unregister out filter, status: 0x%08x\n", status));
 	status = unregister_out_callout();
@@ -382,6 +378,12 @@ VOID Network_driver_unload() {
 	status = unregister_release_callout();
 	if (!NT_SUCCESS(status)) KdPrint(("[WFP] Failed to unregister release callout, status: 0x%08x\n", status));
 
+
+	//callouts are gone: wait for the queued writes, then release what they were using
+	Wait_Workers();
+	ZwClose(logFile);
+	RtlFreeUnicodeString(&filePath);
+	ExFreePoolWithTag(sys_port, TAG);
 
 	// Close handle to the WFP Filter Engine
 	if (filter_engine_handle) {

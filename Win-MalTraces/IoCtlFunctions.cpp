@@ -8,18 +8,60 @@
 PHT					Monitored_process;
 
 
+//Serializes start, stop and add. Not a fast mutex: the notify functions need PASSIVE_LEVEL
+static KMUTEX MonitorMutex;
+static BOOLEAN monitoring_active = FALSE;
+
+static VOID LockMonitor() {
+	KeWaitForSingleObject(&MonitorMutex, Executive, KernelMode, FALSE, NULL);
+}
+
+static VOID UnlockMonitor() {
+	KeReleaseMutex(&MonitorMutex, FALSE);
+}
+
+VOID PROBE_Initialize() {
+	KeInitializeMutex(&MonitorMutex, 0);
+}
+
+static VOID StopMonitoringLocked() {
+	if (!monitoring_active) {
+		return;
+	}
+
+	network_active = FALSE;
+	StopProcessMonitor();
+	monitoring_active = FALSE;
+
+	//the table is not freed here, a network callout in progress can still use it
+	ht_clear(Monitored_process);
+	KdPrint(("[PROBE] Hashmap cleared\n"));
+}
+
+//Unload, first step: no more notify and handle callbacks
+VOID PROBE_Shutdown() {
+	LockMonitor();
+	StopMonitoringLocked();
+	UnlockMonitor();
+}
+
+//Unload, last step: call it after the callouts are unregistered
+VOID PROBE_FreeMap() {
+	if (Monitored_process != NULL) {
+		ht_destroy(Monitored_process);
+		Monitored_process = NULL;
+	}
+}
 
 NTSTATUS PROBE_StopMonitoring(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
 	UNREFERENCED_PARAMETER(DeviceObject);
 	UNREFERENCED_PARAMETER(Irp);
-	NTSTATUS status = STATUS_SUCCESS;
-	network_active = FALSE;
-	status = StopProcessMonitor();
 
-	ht_destroy(Monitored_process);
-	KdPrint(("[PROBE] Hashmap destroy(0x%08X)\n", status));
+	LockMonitor();
+	StopMonitoringLocked();
+	UnlockMonitor();
 
-	return status;
+	return STATUS_SUCCESS;
 }
 
 NTSTATUS PROBE_AddProcToMonitor(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
@@ -47,7 +89,11 @@ NTSTATUS PROBE_AddProcToMonitor(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp)
 		return STATUS_INVALID_PARAMETER;
 	}
 	
-	status = UpdateOrInsertIntoHashMapWithValue(Monitored_process, target->PProcessId, target->CProcessId);
+	LockMonitor();
+	status = monitoring_active ?
+		UpdateOrInsertIntoHashMapWithValue(Monitored_process, target->PProcessId, target->CProcessId) :
+		STATUS_DEVICE_NOT_READY;
+	UnlockMonitor();
 	if (!NT_SUCCESS(status))
 	{
 		KdPrint(("[!] Error in UpdateOrInsertIntoHashMapWithValue \n"));
@@ -60,9 +106,8 @@ NTSTATUS PROBE_AddProcToMonitor(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp)
 	return status;
 }
 
-NTSTATUS PROBE_StartMonitoring(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
+static NTSTATUS StartMonitoringLocked(_In_ PIRP Irp) {
 
-	UNREFERENCED_PARAMETER(DeviceObject);
 	NTSTATUS status = STATUS_SUCCESS;
 
 	PIO_STACK_LOCATION stack = IoGetCurrentIrpStackLocation(Irp);
@@ -85,17 +130,30 @@ NTSTATUS PROBE_StartMonitoring(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) 
 		return STATUS_INVALID_PARAMETER;
 	}
 
-	//create hash map
-	Monitored_process = ht_create();
-	KdPrint(("[PROBE] Monitored_process created at (%p)\n", Monitored_process));
+	//a second start must not touch the running session
+	if (monitoring_active)
+	{
+		KdPrint(("[!] Monitoring already active\n"));
+		return STATUS_DEVICE_BUSY;
+	}
 
-
+	//create hash map, only the first time: it is freed on unload
+	if (Monitored_process == NULL)
+	{
+		Monitored_process = ht_create();
+		if (Monitored_process == NULL)
+		{
+			return STATUS_INSUFFICIENT_RESOURCES;
+		}
+	}
+	KdPrint(("[PROBE] Monitored_process at (%p)\n", Monitored_process));
 
 	//START PROCESS MONITORING
 	status = InsertIntoHashMap(Monitored_process, target->PProcessId, NULL);
 	if (!NT_SUCCESS(status))
 	{
 		KdPrint(("[!] Error in InsertIntoHashMap Parent process \n"));
+		ht_clear(Monitored_process);
 		return status;
 	}
 	KdPrint(("[Probe] Process %lu insert into hashmap\n", target->PProcessId));
@@ -103,6 +161,7 @@ NTSTATUS PROBE_StartMonitoring(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) 
 	if (!NT_SUCCESS(status))
 	{
 		KdPrint(("[!] Error in InsertIntoHashMap Current process \n"));
+		ht_clear(Monitored_process);
 		return status;
 	}
 	KdPrint(("[PROBE ADD] Process %lu insert into hashmap\n", target->CProcessId));
@@ -113,11 +172,23 @@ NTSTATUS PROBE_StartMonitoring(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) 
 	if (!NT_SUCCESS(status))
 	{
 		KdPrint(("[!] Error in StartProcessMonitor \n"));
+		ht_clear(Monitored_process);
 		return status;
 	}
 	KdPrint(("[+PROBE+] PROBE_StartMonitoring completed with status (0x%08X)\n", status));
 
+	monitoring_active = TRUE;
 	network_active = TRUE;
+
+	return status;
+}
+
+NTSTATUS PROBE_StartMonitoring(_In_ PDEVICE_OBJECT DeviceObject, _In_ PIRP Irp) {
+	UNREFERENCED_PARAMETER(DeviceObject);
+
+	LockMonitor();
+	NTSTATUS status = StartMonitoringLocked(Irp);
+	UnlockMonitor();
 
 	return status;
 }

@@ -5,6 +5,15 @@
 
 PDEVICE_OBJECT SysWorkerObject;
 
+//One reference for each queued write. Zero is the initialized state
+static EX_RUNDOWN_REF WorkersRundown;
+
+//Wait for the queued writes, new ones are refused
+VOID Wait_Workers()
+{
+	ExWaitForRundownProtectionRelease(&WorkersRundown);
+}
+
 NTSTATUS StartUp_Worker(
 	_In_ PDEVICE_OBJECT DeviceObject,
 	_In_ SaveLine line,
@@ -34,6 +43,14 @@ NTSTATUS StartUp_Worker(
 		return STATUS_INSUFFICIENT_RESOURCES;
 	}
 	else {
+		if (!ExAcquireRundownProtection(&WorkersRundown)) {
+			//driver is unloading
+			IoFreeWorkItem(workItem);
+			ExFreePoolWithTag(tmp, LINE_TAG);
+			ExFreePoolWithTag(context, SYS_WORKER_TAG);
+			return STATUS_DELETE_PENDING;
+		}
+
 		RtlCopyMemory((PVOID)tmp, &line, sizeof(SaveLine));
 		context->workItem = workItem;
 		context->line_to_save = tmp;
@@ -74,6 +91,7 @@ VOID WIR_SaveFile(
 		}
 
 		internal_Contex_Free((PWIR_Context)Context);
+		ExReleaseRundownProtection(&WorkersRundown);
 	}
 	else
 	{

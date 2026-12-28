@@ -15,5 +15,6 @@ typedef struct _WIR_Context
 
 
 extern PDEVICE_OBJECT SysWorkerObject;
+extern VOID Wait_Workers();
 extern NTSTATUS StartUp_Worker(_In_ PDEVICE_OBJECT DeviceObject, _In_ SaveLine line,_In_ IO_WORKITEM_ROUTINE workRoutine);
 IO_WORKITEM_ROUTINE WIR_SaveFile;

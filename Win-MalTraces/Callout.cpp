@@ -34,33 +34,10 @@ void mt_Callout_Classify_out_layer2(
     ULONG pid = PtrToUlong(PsGetCurrentProcessId());
     ULONG tid = PtrToUlong(PsGetCurrentThreadId());
 
-    PHT_ENTRY mon_proc = NULL;
     if (network_active && Monitored_process != NULL &&
-        ((mon_proc = LookupAndGetInHashMap(Monitored_process, pid)) != NULL)) {
-        //Process under monitoring
-        //if no thread in struct skip threads lookup
+        IsThreadMonitored(Monitored_process, pid, tid)) {
+        //Process and thread under monitoring
 
-        int i = 0;
-        if (mon_proc->value[i] != 0) {
-            //search if tid is in list
-
-            while (i < VALUE_MAP_SIZE) {
-                if (mon_proc->value[i] == tid) {
-                    //found a monitored thread
-                    KdPrint(("[WFP] Monitored thread found\n"));
-                    goto Monitored_pkt;
-                }
-                i++;
-            }
-            if (i >= VALUE_MAP_SIZE) {
-
-                KdPrint(("[WFP] Not monitored thread\n"));
-                goto Out;
-            }
-
-        }//end thread search logic
-
-    Monitored_pkt:
         //start pkt saving
 
         //first net_buf retrive pkt logic start
