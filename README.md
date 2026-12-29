@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f)](LICENSE)
 [![Platform: Windows x64](https://img.shields.io/badge/platform-Windows_x64-0078d4)](#requirements)
-[![Part of: MANTIS](https://img.shields.io/badge/part_of-MANTIS-8250df)](https://github.com/netgroup/mantis-framework)
+[![Part of MANTIS](assets/part-of-mantis.svg)](https://github.com/netgroup/mantis-framework)
 
 The MANTIS Tracer is a Windows kernel driver that follows a malware execution and logs the network sockets it opens and closes, even when the malware injects code into legitimate processes.
 
