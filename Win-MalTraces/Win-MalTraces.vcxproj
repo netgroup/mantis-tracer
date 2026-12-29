@@ -119,6 +119,7 @@
     <ClCompile Include="Callback.cpp" />
     <ClCompile Include="Callout.cpp" />
     <ClCompile Include="DriverMain.cpp" />
+    <ClCompile Include="HandleMonitor.cpp" />
     <ClCompile Include="IoCtlFunctions.cpp" />
     <ClCompile Include="NetworkFiltering.cpp" />
     <ClCompile Include="StructOP.cpp" />
@@ -129,6 +130,7 @@
     <ClInclude Include="Callout.h" />
     <ClInclude Include="Common.h" />
     <ClInclude Include="Global.h" />
+    <ClInclude Include="HandleMonitor.h" />
     <ClInclude Include="IoCtlCommand.h" />
     <ClInclude Include="NetworkFiltering.h" />
     <ClInclude Include="NetworkStruct.h" />
