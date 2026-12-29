@@ -1,0 +1,10 @@
+# Visual Studio and WDK build output
+x64/
+ARM64/
+Debug/
+Release/
+.vs/
+*.user
+
+# Local files
+.DS_Store
